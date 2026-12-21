@@ -30,7 +30,7 @@ export default function SlotPicker({ psychologistId, value, onChange }) {
   return (
     <Async state={state}>
       {() => {
-        if (!slots.length) return <p className="notice">No open slots in the next four weeks. Please choose another psychologist or call us.</p>;
+        if (!slots.length) return <p className="notice">No open times in the next four weeks yet. Please choose another psychologist or check back soon.</p>;
         const selectedDay = value ? toDateKey(value) : toDateKey(slots[0]);
         const times = slots.filter((s) => toDateKey(s) === selectedDay);
         const openDays = new Set(slots.map(toDateKey));

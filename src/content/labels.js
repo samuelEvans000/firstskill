@@ -1,5 +1,4 @@
 export const MODES = { in_person: 'In person', online: 'Online' };
-export const modesText = (modes) => (modes.length === 2 ? 'In person & online' : MODES[modes[0]]);
 
 export const RELATIONSHIPS = ['Mother', 'Father', 'Legal guardian'];
 export const SELF = 'Self';

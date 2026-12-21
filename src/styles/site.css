@@ -134,29 +134,6 @@
   color: var(--faint);
 }
 
-.demo-badge {
-  position: fixed;
-  z-index: 10;
-  left: 16px;
-  bottom: 16px;
-  max-width: min(360px, calc(100vw - 32px));
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: #fff1cc;
-  border: 1px solid #f8b810;
-  font-size: 13px;
-  line-height: 1.45;
-}
-.demo-badge button {
-  border: 0;
-  background: none;
-  font-weight: 700;
-  padding: 0 2px;
-}
-
 /* Home: carousel */
 .carousel {
   width: 100%;
@@ -741,19 +718,6 @@
 }
 .profile__body h2 {
   font-size: 34px;
-}
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--grey-2);
-}
-.stat__value {
-  font-family: var(--display);
-  font-size: 26px;
 }
 .profile__foot {
   display: flex;

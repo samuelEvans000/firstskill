@@ -1,11 +1,11 @@
 # first skill: backend API contract
 
-The website already calls every endpoint in sections 1–6. Build them to these shapes, set `VITE_USE_MOCK=false`, and the site works without frontend changes. `src/api/index.js` lists the calls and `src/api/mock/server.js` is a working reference for the rules.
+The website already calls every endpoint in sections 1–6. Build them to these shapes and the site works without frontend changes. `src/api/index.js` lists the calls.
 
 ## Conventions
 
 - Base path: `/api/v1`. JSON in and out, camelCase keys.
-- **Auth:** an httpOnly, Secure, SameSite=Lax session cookie set by the backend. The site never sees a token. Reject cross-origin state-changing requests.
+- **Auth:** when someone is logged in, every request carries `Authorization: Bearer <Supabase access token>`. Verify its signature with the project's JWKS (`https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json`), its expiry, and that `aud` is `authenticated`. Return `401` for a bad token. If the API is on another domain, allow the site's origin and the `Authorization` header in CORS.
 - **Money:** whole rupees as integers (`1500`). Most gateways want paise, so convert on the server.
 - **Times:** ISO 8601 with offset (`2026-12-23T16:00:00+05:30`). Dates: `YYYY-MM-DD`, in IST. The site matches slots by exact string, so always send this format.
 - **Enums:** `mode`: `in_person`, `online`. `paymentMethod`: `upi`, `card`, `netbanking`.
@@ -13,68 +13,45 @@ The website already calls every endpoint in sections 1–6. Build them to these 
 - Endpoints that return nothing use `204`.
 - "Parent" below means logged in. A parent may only reach their own children, sessions, packages and orders; return `404` for anyone else's.
 
-## 1. Catalogue (public)
+## 1. Catalogue (Supabase tables, no endpoints)
 
-| Method | Path | Returns |
-|---|---|---|
-| GET | `/programs` | `Program[]` |
-| GET | `/psychologists` | `Psychologist[]` |
-| GET | `/psychologists/:id/availability?from&to` | `{ slots: string[] }`: open start times, sorted, excluding booked, held and past ones |
+The website reads these straight from Supabase, and the backend must price and check bookings from the same rows.
 
-```jsonc
-// Program
-{
-  "id": "adhd-attention", "name": "ADHD & attention",
-  "summary": "…", "description": "…", "signs": ["…"], "help": "…",
-  "tiers": [{ "id": "child-parent", "name": "Child + parent", "childSessions": 8, "parentSessions": 4, "discountPct": 10, "recommended": true }]
-}
-// Psychologist
-{
-  "id": "psy-1", "name": "…", "initials": "AB", "photoUrl": "https://… or null",
-  "title": "Clinical Psychologist", "credentials": "PhD, …", "rciNumber": "…",
-  "tagline": "ADHD & behaviour", "focusAreas": ["ADHD"], "specialisms": ["ADHD & attention"],
-  "yearsExperience": "12+", "casesHandled": "800+", "parentsCounselled": "500+", "ageRange": "10–18",
-  "bio": "…", "qualifications": ["…"], "languages": ["English"], "modes": ["in_person", "online"],
-  "fee": 1500, "availabilityText": "Mon, Wed, Fri · 4–8 pm"
-}
+- **Programs:** text only, in `src/content/programs.js`.
+- **`packages`:** one row per doctor's package for one program. `program` holds the program's name or id from that file. Price = `session_amount` × (`child_sessions` + `parent_sessions`), less `discount_percentage`. Rows with `is_active` false are hidden.
+- **`psychologists`:** `name`, `qualification`, `languages`, `bio`, `Price` (per session) and `Availability`. `name` must match `packages.doctor_name`. A doctor who is only in `packages` still appears, with that table's fee and an id made from the name.
+
+`Availability` is JSON with start times by weekday, by date, or both, in IST. A date replaces that weekday's times:
+
+```json
+{ "monday": ["16:00", "17:00"], "wednesday": ["16:00"], "2026-12-25": [] }
 ```
 
-Program icons and colours are matched by `id` in `src/content/visuals.js`, so keep these ids: `adhd-attention`, `abuse-trauma`, `emotional-neglect`, `anxiety-exam-stress`, `depression-low-mood`, `anger-behaviour`, `screen-gaming`, `self-esteem-identity`.
+The website can't tell which times are already booked, because visitors can't read other families' bookings. `POST /orders` must check, and answer `409 SLOT_TAKEN`.
+
+Where a response below includes `program.tiers`, each tier is:
+
+```jsonc
+{ "id": "…", "name": "Child + parent", "childSessions": 8, "parentSessions": 4, "discountPct": 10 }
+```
 
 ## 2. Accounts
 
-| Method | Path | Body | Returns |
-|---|---|---|---|
-| POST | `/auth/signup` | `{ fullName, identifier, password }` | `User` + cookie. `409 ACCOUNT_EXISTS` |
-| POST | `/auth/login` | `{ identifier, password }` | `User` + cookie. `401 INVALID_CREDENTIALS` |
-| POST | `/auth/logout` | – | 204 |
-| POST | `/auth/forgot-password` | `{ identifier }` | 204 always, so it never reveals who has an account |
-| POST | `/auth/reset-password` | `{ token, password }` | 204. The link sent is `/reset-password?token=…` |
-| GET | `/auth/google?next=/path` | – | Redirects to Google |
-| GET | `/auth/google/callback` | – | Sets the cookie, then redirects to `next` (same-site paths only) |
+Signup, login, Google, passwords and sessions are handled by Supabase Auth, straight from the browser. The backend has no login endpoints. Setup is in `docs/SUPABASE.md`.
 
-`identifier` is a mobile number or an email.
+Parent details are in the Supabase table `public.user_profiles`, whose `id` is the Supabase user id (the token's `sub`). The website reads and edits it directly under row-level security. The backend reads it with its own server-side credentials:
 
-```jsonc
-// User
-{
-  "id": "…", "fullName": "Priya Sharma", "relationship": "Mother", "mobile": "+919000000000", "email": "…",
-  "secondParent": { "fullName": "…", "relationship": "Father" }, // or null
-  "notifications": { "sms": true, "whatsapp": true, "email": false }
-}
-```
+| Column | |
+|---|---|
+| `id`, `email`, `avatar_url` | Kept in step with the login |
+| `full_name`, `relationship`, `mobile` | Edited by the parent. The mobile number isn't verified |
+| `second_parent` | `{ "fullName": "…", "relationship": "Father" }` or null |
 
-Send `""`, not `null`, for a missing `relationship`, `mobile` or `email`.
+## 3. Referral (parent)
 
-## 3. Parent profile (parent)
-
-| Method | Path | Body | Returns |
-|---|---|---|---|
-| GET | `/me` | – | `User`, or `401` when logged out. Called on every page load |
-| PATCH | `/me` | `{ fullName, relationship, mobile, email, secondParent }` | `User`. Verify a changed mobile or email before using it for login |
-| POST | `/me/password` | `{ currentPassword, newPassword }` | 204 |
-| PATCH | `/me/notifications` | any of `{ sms, whatsapp, email }` | the updated settings |
-| GET | `/me/referral` | – | `{ code, url }`. The url is `https://<site>/r/<code>` |
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/me/referral` | `{ code, url }`. The url is `https://<site>/r/<code>` |
 
 ## 4. Children (parent)
 
@@ -126,13 +103,13 @@ There is no "create child" call: a child is created when their first order is pa
 
 | Method | Path | Who | Returns |
 |---|---|---|---|
-| POST | `/orders/quote` | public for sessions, parent for packages | `{ lines: [{ label, amount }], total, newFamilyOffer }` |
+| POST | `/orders/quote` | parent, packages only | `{ lines: [{ label, amount }], total, newFamilyOffer }` |
 | POST | `/orders` | public for sessions, parent for packages | `{ id, amount, paymentUrl }`. `409 SLOT_TAKEN`, `409 OFFER_ALREADY_USED` |
 | GET | `/orders/:id` | anyone with the id | `Order`, polled every 2 seconds after payment |
 | GET | `/orders/:id/receipt` | parent | PDF file |
 | POST | `/webhooks/payments` | payment gateway | Called by the gateway, not the site |
 
-Quote body: `{ type: "session", psychologistId, childId? }` or `{ type: "package", recommendationId, tierId }`. In `lines`, a discount is a negative `amount`, and `null` shows the label alone. For a first session the full fee must be the first line.
+Quote body: `{ type: "package", recommendationId, tierId }`. In `lines`, a discount is a negative `amount`, and `null` shows the label alone. The website works out single sessions itself: ₹99 for a new child, otherwise the psychologist's fee. `POST /orders` must recalculate it.
 
 ```jsonc
 // POST /orders, session
@@ -169,12 +146,12 @@ Quote body: `{ type: "session", psychologistId, childId? }` or `{ type: "package
 - **Price:** always recalculate. Package total = sessions × fee, less `round(price × discountPct / 100)`. Never trust an amount from the browser.
 - **₹99 offer:** once per child. Guests must be checked by mobile and email when the order is created.
 - **Slots:** use a database constraint so two parents can't book the same one.
-- **Guest bookings:** never attach a booking to an account just because an email was typed. Send a set-password link (`/reset-password?token=…`) after payment, or verify the contact first. The sample backend skips this check.
+- **Guest bookings:** never attach a booking to an account just because an email was typed. After payment, create a Supabase invite on the server (`auth.admin.generateLink`, type `invite`) and email `/reset-password?token_hash=<hashed_token>&type=invite`. Otherwise attach a booking only when its email matches the token's confirmed email.
 - **Order ids:** make them long and random, because guests can open `GET /orders/:id` without logging in.
 - **Self-harm answer:** when `signs` includes `Talks about hurting themselves`, alert a person straight away. The site tells the parent the booking will be prioritised.
 - **Consent:** store who agreed, when, and to which policy version. If `relationship` is `Self`, reject ages under 18.
 - **Health data about children:** encrypt it, log who reads it and limit it to the assigned psychologist. Get legal advice on the DPDP Act and POCSO reporting duties.
-- **Rate limits:** login, signup, forgot-password, quote and orders.
+- **Rate limits:** quote and orders. Supabase limits login, signup and password emails.
 
 ## 8. Staff side (no screens designed yet)
 
@@ -190,13 +167,13 @@ Parents see nothing in their account until staff can enter it, so these are need
 | PUT | `/staff/children/:id/goals` | Set goals |
 | POST | `/staff/children/:id/recommendations` | Recommend a package |
 | PUT | `/staff/psychologists/:id/schedule` | Weekly hours, holidays, time off |
-| GET, POST, PATCH | `/staff/psychologists`, `/staff/programs` | Manage profiles, fees, photos and packages |
+| GET, POST, PATCH | `/staff/psychologists` | Manage profiles, fees and photos |
 | GET | `/staff/orders` | List orders |
 | POST | `/staff/orders/:id/refund` | Refund an order |
 
 ## 9. Background jobs
 
-- Reminders a day and 2 hours before each session, following the parent's notification settings
+- Reminders a day and 2 hours before each session
 - Video links 30 minutes before online sessions
 - Booking confirmations and receipts
 - The intake form promised on the confirmation page

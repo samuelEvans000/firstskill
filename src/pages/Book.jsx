@@ -20,10 +20,13 @@ const EMPTY = {
   signs: [], duration: DURATIONS[1], description: '', seenBefore: false,
 };
 
+/** Someone without packages yet hasn't been tied to any program, so they show for all. */
+const offers = (psychologist, programId) => !psychologist.programIds.length || psychologist.programIds.includes(programId);
+
 /** Link parameters win over a saved draft, which wins over the defaults. */
 function initialDraft({ programs, psychologists, child, params }) {
   const saved = bookingDraft.get() ?? EMPTY;
-  const known = (list, ...ids) => ids.find((id) => list.some((x) => x.id === id)) ?? list[0].id;
+  const known = (list, ...ids) => ids.find((id) => list.some((x) => x.id === id));
   const draft = { ...EMPTY, ...saved };
   if (child) {
     Object.assign(draft, {
@@ -33,10 +36,12 @@ function initialDraft({ programs, psychologists, child, params }) {
   } else if (saved.child.id) {
     draft.child = EMPTY.child; // the draft was for a child on the account, but this visit isn't
   }
-  draft.programId = known(programs, params.get('concern'), child?.program.id, draft.programId);
-  draft.psychologistId = known(psychologists, params.get('psychologist'), child?.psychologist.id, draft.psychologistId);
-  const { modes } = psychologists.find((p) => p.id === draft.psychologistId);
-  if (!modes.includes(draft.mode)) draft.mode = modes[0];
+  // The link holds an id, or a name when it comes from the packages table, which has no id.
+  const linked = psychologists.find((p) => [p.id, p.name].includes(params.get('psychologist')));
+  draft.psychologistId = known(psychologists, linked?.id, child?.psychologist.id, draft.psychologistId) ?? null;
+  draft.programId = known(programs, params.get('concern'), child?.program.id, draft.programId) ?? programs[0].id;
+  // A link to a psychologist alone opens on a concern they work with.
+  if (linked && !params.get('concern') && !offers(linked, draft.programId)) [draft.programId] = linked.programIds;
   return draft;
 }
 
@@ -52,7 +57,7 @@ function PriceBox({ psychologistId, childId }) {
           </span>
           <span style={{ textAlign: 'right' }}>
             <span className="price-box__amount">{rupees(total)}</span>
-            {newFamilyOffer && <s className="tiny strike">{rupees(lines[0].amount)}</s>}
+            {lines.length > 1 && <s className="tiny strike">{rupees(lines[0].amount)}</s>}
           </span>
         </div>
       )}
@@ -67,14 +72,16 @@ function BookForm({ programs, psychologists, child, params }) {
   const setChild = (patch) => setDraft((d) => ({ ...d, child: { ...d.child, ...patch } }));
   const setStartsAt = useCallback((startsAt) => setDraft((d) => ({ ...d, startsAt })), []);
 
-  const psychologist = psychologists.find((p) => p.id === draft.psychologistId);
+  const available = psychologists.filter((p) => offers(p, draft.programId));
+  const psychologist = available.find((p) => p.id === draft.psychologistId) ?? available[0];
   const program = programs.find((p) => p.id === draft.programId);
   const toggleSign = (sign) => set({ signs: draft.signs.includes(sign) ? draft.signs.filter((s) => s !== sign) : [...draft.signs, sign] });
-  const pickPsychologist = (p) => set({ psychologistId: p.id, startsAt: null, mode: p.modes.includes(draft.mode) ? draft.mode : p.modes[0] });
+  const pickPsychologist = (p) => set({ psychologistId: p.id, startsAt: null });
+  const startsAt = psychologist ? draft.startsAt : null;
 
   const submit = (e) => {
     e.preventDefault();
-    bookingDraft.set(draft);
+    bookingDraft.set({ ...draft, psychologistId: psychologist.id });
     navigate('/checkout');
   };
 
@@ -120,36 +127,35 @@ function BookForm({ programs, psychologists, child, params }) {
             </fieldset>
             <fieldset className="group">
               <legend>Session mode</legend>
-              <PillGroup legend="Session mode" value={draft.mode} onChange={(mode) => set({ mode })} options={Object.entries(MODES).map(([value, label]) => ({ value, label, disabled: !psychologist.modes.includes(value) }))} />
-              {!psychologist.modes.includes('online') && <p className="tiny faint">{psychologist.name} sees families in person only.</p>}
+              <PillGroup legend="Session mode" value={draft.mode} onChange={(mode) => set({ mode })} options={Object.entries(MODES).map(([value, label]) => ({ value, label }))} />
             </fieldset>
           </div>
         </section>
 
         <section className="card">
           <h2 className="card-title">3 · Choose a psychologist</h2>
+          {!psychologist && <p className="notice">No psychologist is listed for {program.name} yet. Please choose another concern above, or check back soon.</p>}
           <div className="auto-grid" role="group" aria-label="Psychologist" style={{ '--min': '200px', '--gap': '12px' }}>
-            {psychologists.map((p, i) => (
-              <button key={p.id} type="button" className="choice" aria-pressed={p.id === draft.psychologistId} onClick={() => pickPsychologist(p)}>
+            {available.map((p) => (
+              <button key={p.id} type="button" className="choice" aria-pressed={p === psychologist} onClick={() => pickPsychologist(p)}>
                 <span className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
-                  <span className="avatar" style={{ '--tint': personTint(i) }} aria-hidden="true">{p.initials}</span>
-                  <span className="stack" style={{ gap: 0 }}><span className="strong">{p.name}</span><span className="tiny muted">{p.title}</span></span>
+                  <span className="avatar" style={{ '--tint': personTint(psychologists.indexOf(p)) }} aria-hidden="true">{p.initials}</span>
+                  <span className="stack" style={{ gap: 0 }}><span className="strong">{p.name}</span>{p.qualification && <span className="tiny muted">{p.qualification}</span>}</span>
                 </span>
-                <span className="tiny muted">{p.focusAreas.join(' · ')}</span>
-                <span className="tiny muted">{p.availabilityText}</span>
-                <span style={{ fontSize: 15 }}>{rupees(p.fee)} <span className="tiny faint">/ session</span></span>
+                {p.languages.length > 0 && <span className="tiny muted">{p.languages.join(', ')}</span>}
+                {p.fee != null && <span style={{ fontSize: 15 }}>{rupees(p.fee)} <span className="tiny faint">/ session</span></span>}
               </button>
             ))}
           </div>
         </section>
 
-        <section className="card">
+        {psychologist && <section className="card">
           <div className="row row--between">
             <h2 className="card-title">4 · Pick a time with {psychologist.name}</h2>
             <span className="small muted">{slotRangeText()}</span>
           </div>
           <SlotPicker key={psychologist.id} psychologistId={psychologist.id} value={draft.startsAt} onChange={setStartsAt} />
-        </section>
+        </section>}
       </div>
 
       <aside className="card card--summary split__side">
@@ -157,12 +163,12 @@ function BookForm({ programs, psychologists, child, params }) {
         <dl className="booking-summary">
           <dt>For</dt><dd>{draft.child.firstName || 'Your child'}, {draft.child.age}</dd>
           <dt>Concern</dt><dd>{program.name}</dd>
-          <dt>Psychologist</dt><dd>{psychologist.name}</dd>
-          <dt>When</dt><dd>{draft.startsAt ? `${formatDay(draft.startsAt)} · ${formatTime(draft.startsAt)}` : 'Choose a time'}</dd>
+          <dt>Psychologist</dt><dd>{psychologist?.name ?? 'Not available yet'}</dd>
+          <dt>When</dt><dd>{startsAt ? `${formatDay(startsAt)} · ${formatTime(startsAt)}` : 'Choose a time'}</dd>
           <dt>Mode</dt><dd>{MODES[draft.mode]}</dd>
         </dl>
-        <PriceBox key={psychologist.id} psychologistId={psychologist.id} childId={draft.child.id} />
-        <button className="btn btn--navy btn--lg" disabled={!draft.startsAt}>Continue to checkout →</button>
+        {psychologist && <PriceBox key={psychologist.id} psychologistId={psychologist.id} childId={draft.child.id} />}
+        <button className="btn btn--navy btn--lg" disabled={!startsAt}>Continue to checkout →</button>
         <ul className="plain assurances">
           <li>You’ll review everything before paying</li>
           <li>Free rescheduling up to {site.rescheduleNoticeHours} hours before</li>

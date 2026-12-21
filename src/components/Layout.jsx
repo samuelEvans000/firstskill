@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { USE_MOCK } from '../api/client.js';
 import Footer from './Footer.jsx';
 import Header, { PromoBar } from './Header.jsx';
 
@@ -28,16 +27,4 @@ export function ScrollManager() {
     return () => clearTimeout(timer);
   }, [pathname, hash]);
   return null;
-}
-
-/** Makes it obvious when the site is running without a real backend. */
-export function DemoBadge() {
-  const [open, setOpen] = useState(true);
-  if (!USE_MOCK || !open) return null;
-  return (
-    <aside className="demo-badge" aria-label="Sample mode">
-      <span><strong>Sample mode.</strong> No real bookings or payments. Log in with priya@example.com and any password.</span>
-      <button aria-label="Hide this message" onClick={() => setOpen(false)}>✕</button>
-    </aside>
-  );
 }

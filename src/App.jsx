@@ -1,7 +1,8 @@
 import { Navigate, Route, BrowserRouter, Routes, useParams } from 'react-router-dom';
 import { AuthProvider, RequireAuth } from './auth/AuthContext.jsx';
-import Layout, { DemoBadge, ScrollManager } from './components/Layout.jsx';
+import Layout, { ScrollManager } from './components/Layout.jsx';
 import { referral } from './lib/storage.js';
+import AuthCallback from './pages/AuthCallback.jsx';
 import Book from './pages/Book.jsx';
 import Checkout from './pages/Checkout.jsx';
 import Confirmation from './pages/Confirmation.jsx';
@@ -54,10 +55,10 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="login" element={<Login />} />
+          <Route path="auth/callback" element={<AuthCallback />} />
           <Route path="reset-password" element={<ResetPassword />} />
           <Route path="r/:code" element={<ReferralLink />} />
         </Routes>
-        <DemoBadge />
       </AuthProvider>
     </BrowserRouter>
   );

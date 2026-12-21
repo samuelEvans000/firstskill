@@ -10,6 +10,7 @@ export function PolicyLink({ policy }) {
 
 export default function Footer() {
   const { user } = useAuth();
+  const contact = [site.address, [site.phone, site.whatsapp].filter(Boolean).join(' · '), site.email, site.hours].filter(Boolean);
   return (
     <footer className="footer">
       <div className="container footer__inner">
@@ -30,13 +31,12 @@ export default function Footer() {
             <Link to="/#faq">Questions parents ask</Link>
             {user ? <Link to="/account">My account</Link> : <Link to="/login?mode=login">Parent login</Link>}
           </div>
-          <div className="footer__col">
-            <p className="footer__heading">Visit or call</p>
-            <span>{site.address}</span>
-            <span>{site.phone} · {site.whatsapp}</span>
-            <span>{site.email}</span>
-            <span>{site.hours}</span>
-          </div>
+          {contact.length > 0 && (
+            <div className="footer__col">
+              <p className="footer__heading">Visit or call</p>
+              {contact.map((line) => <span key={line}>{line}</span>)}
+            </div>
+          )}
         </div>
         <div className="footer__emergency">
           If a child is in immediate danger, call <a href="tel:112">112</a>. Childline: <a href="tel:1098">1098</a> · Tele-MANAS (24×7): <a href="tel:14416">14416</a>. first skill is not an emergency service.

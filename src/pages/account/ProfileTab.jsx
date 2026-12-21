@@ -1,21 +1,16 @@
 import { useState } from 'react';
 import { api } from '../../api/index.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
+import { changeEmail, changePassword, hasPassword, saveProfile } from '../../auth/authService.js';
 import Async from '../../components/Async.jsx';
 import Dialog from '../../components/Dialog.jsx';
 import Field from '../../components/Field.jsx';
 import { AGES, RELATIONSHIPS, SELF } from '../../content/labels.js';
 import { useAsync } from '../../lib/useAsync.js';
-import { MIN_PASSWORD, isEmail, isMobile } from '../../lib/validation.js';
+import { isEmail, isMobile, passwordError } from '../../lib/validation.js';
 import { useAccount } from './AccountLayout.jsx';
 
-const CHANNELS = [
-  ['sms', 'SMS', 'Session reminders a day before and 2 hours before'],
-  ['whatsapp', 'WhatsApp', 'Reminders, online session links and notes alerts'],
-  ['email', 'Email', 'Receipts, notes and monthly progress summaries'],
-];
-
-/** Dialog with a form. `validate` returns { field: message }; `onSave` may throw an ApiError. */
+/** Dialog with a form. `validate` returns { field: message }; `onSave` may throw an error with a message for the parent. */
 function FormDialog({ title, initial, validate, onSave, onClose, saveLabel = 'Save changes', children }) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
@@ -70,7 +65,8 @@ function EditChild({ child, onSaved, onClose }) {
   );
 }
 
-function EditParent({ user, onSaved, onClose }) {
+function EditParent({ onEmailPending, onClose }) {
+  const { user, session, setUser } = useAuth();
   return (
     <FormDialog
       title="Edit parent details"
@@ -82,13 +78,21 @@ function EditParent({ user, onSaved, onClose }) {
         const errors = {};
         if (!v.fullName.trim()) errors.fullName = 'Enter your name.';
         if (v.mobile && !isMobile(v.mobile)) errors.mobile = 'Enter a 10-digit Indian mobile number.';
-        if (v.email && !isEmail(v.email)) errors.email = 'Enter a valid email address.';
-        if (!v.mobile && !v.email) errors.mobile = 'Keep at least a mobile number or an email.';
+        if (!isEmail(v.email)) errors.email = 'Enter a valid email address.';
         return errors;
       }}
-      onSave={async ({ secondName, secondRelationship, ...v }) => {
-        const second = secondName.trim();
-        onSaved(await api.updateMe({ ...v, fullName: v.fullName.trim(), secondParent: second ? { fullName: second, relationship: secondRelationship } : null }));
+      onSave={async (v) => {
+        const secondName = v.secondName.trim();
+        const second = secondName ? { fullName: secondName, relationship: v.secondRelationship } : null;
+        const changes = {};
+        if (v.fullName.trim() !== user.fullName) changes.full_name = v.fullName.trim();
+        if (v.relationship !== user.relationship) changes.relationship = v.relationship;
+        if (v.mobile.trim() !== user.mobile) changes.mobile = v.mobile.trim();
+        if (second?.fullName !== user.secondParent?.fullName || second?.relationship !== user.secondParent?.relationship) changes.second_parent = second;
+        if (Object.keys(changes).length) setUser(await saveProfile(session.user, changes));
+        // The email is also the login, so Supabase confirms it before anything changes.
+        const email = v.email.trim().toLowerCase();
+        if (email !== user.email.toLowerCase() && (await changeEmail(email))) onEmailPending(email);
       }}
       onClose={onClose}
     >
@@ -107,6 +111,8 @@ function EditParent({ user, onSaved, onClose }) {
 }
 
 function ChangePassword({ onSaved, onClose }) {
+  const { session } = useAuth();
+  const asksCurrent = hasPassword(session);
   return (
     <FormDialog
       title="Change password"
@@ -114,19 +120,20 @@ function ChangePassword({ onSaved, onClose }) {
       initial={{ currentPassword: '', newPassword: '' }}
       validate={(v) => {
         const errors = {};
-        if (!v.currentPassword) errors.currentPassword = 'Enter your current password.';
-        if (v.newPassword.length < MIN_PASSWORD) errors.newPassword = `Use at least ${MIN_PASSWORD} characters.`;
+        if (asksCurrent && !v.currentPassword) errors.currentPassword = 'Enter your current password.';
+        const invalid = passwordError(v.newPassword);
+        if (invalid) errors.newPassword = invalid;
         return errors;
       }}
       onSave={async (v) => {
-        await api.changePassword(v);
+        await changePassword({ session, ...v });
         onSaved();
       }}
       onClose={onClose}
     >
       {(field) => (
         <>
-          <Field label="Current password" type="password" autoComplete="current-password" {...field('currentPassword')} />
+          {asksCurrent && <Field label="Current password" type="password" autoComplete="current-password" {...field('currentPassword')} />}
           <Field label="New password" type="password" autoComplete="new-password" {...field('newPassword')} />
         </>
       )}
@@ -160,40 +167,11 @@ function ChildCard() {
   );
 }
 
-function Reminders() {
-  const { user, setUser } = useAuth();
-  const [error, setError] = useState(null);
-  const toggle = async (key) => {
-    const previous = user.notifications;
-    const change = { [key]: !previous[key] };
-    setError(null);
-    setUser({ ...user, notifications: { ...previous, ...change } });
-    try {
-      await api.updateNotifications(change);
-    } catch (e) {
-      setUser({ ...user, notifications: previous });
-      setError(e.message);
-    }
-  };
-  return (
-    <section className="card card--flat" style={{ gap: 4 }}>
-      <h2 className="card-title" style={{ marginBottom: 10 }}>Reminders</h2>
-      {error && <p className="notice notice--error" role="alert">{error}</p>}
-      {CHANNELS.map(([key, label, sub]) => (
-        <div key={key} className="list-row list-row--tight">
-          <span className="list-row__text"><strong>{label}</strong><span>{sub}</span></span>
-          <button className="switch" role="switch" aria-checked={user.notifications[key]} aria-label={`${label} reminders`} onClick={() => toggle(key)} />
-        </div>
-      ))}
-    </section>
-  );
-}
-
 export default function ProfileTab() {
   const { child } = useAccount();
-  const { user, setUser, logout } = useAuth();
+  const { user, notice, logout } = useAuth();
   const [dialog, setDialog] = useState(null);
-  const [message, setMessage] = useState(null);
+  const [message, setMessage] = useState(notice);
   const close = () => setDialog(null);
   const signOut = async () => {
     try {
@@ -204,7 +182,7 @@ export default function ProfileTab() {
   };
   return (
     <div className="stack">
-      {child && <ChildCard />}
+      {child && <ChildCard key={child.id} />}
       <section className="card card--flat" style={{ gap: 16 }}>
         <div className="row row--between"><h2 className="card-title">Parent details</h2><button className="btn btn--line" aria-label="Edit parent details" onClick={() => setDialog('parent')}>Edit</button></div>
         <dl className="facts">
@@ -214,13 +192,12 @@ export default function ProfileTab() {
           <div><dt>Second parent</dt><dd>{user.secondParent ? `${user.secondParent.fullName} (${user.secondParent.relationship})` : 'Not added'}</dd></div>
         </dl>
       </section>
-      <Reminders />
       <div className="row" style={{ gap: 10 }}>
         <button className="btn btn--line" style={{ minHeight: 44 }} onClick={() => setDialog('password')}>Change password</button>
         <button className="btn btn--line" style={{ minHeight: 44 }} onClick={signOut}>Log out</button>
       </div>
       {message && <p className={`notice notice--${message.kind}`} role="status">{message.text}</p>}
-      {dialog === 'parent' && <EditParent user={user} onSaved={setUser} onClose={close} />}
+      {dialog === 'parent' && <EditParent onEmailPending={(email) => setMessage({ kind: 'success', text: `We’ve sent a link to ${email}. Your email changes once you open it.` })} onClose={close} />}
       {dialog === 'password' && <ChangePassword onSaved={() => setMessage({ kind: 'success', text: 'Your password has been changed.' })} onClose={close} />}
     </div>
   );

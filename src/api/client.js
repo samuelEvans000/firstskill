@@ -1,9 +1,8 @@
+import { getSession } from '../lib/supabase.js';
+
 const env = import.meta.env;
 
 export const API_BASE = (env.VITE_API_URL || '/api/v1').replace(/\/$/, '');
-
-// Sample backend: on by default in dev only. A production build never fakes bookings unless asked to.
-export const USE_MOCK = env.VITE_USE_MOCK ? env.VITE_USE_MOCK === 'true' : env.DEV;
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -17,20 +16,19 @@ export class ApiError extends Error {
 const GENERIC = 'Something went wrong on our side. Please try again in a moment.';
 
 export async function request(method, path, { body, query, blob = false } = {}) {
-  if (USE_MOCK) {
-    const { handle } = await import('./mock/server.js');
-    return handle(method, path, { body, query });
-  }
-
+  const session = await getSession();
   const params = new URLSearchParams(Object.entries(query ?? {}).filter(([, v]) => v != null));
   const url = `${API_BASE}${path}${params.size ? `?${params}` : ''}`;
+
+  const headers = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  if (session) headers.Authorization = `Bearer ${session.access_token}`;
 
   let res;
   try {
     res = await fetch(url, {
       method,
-      credentials: 'include', // the session is an httpOnly cookie
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -42,5 +40,9 @@ export async function request(method, path, { body, query, blob = false } = {}) 
     throw new ApiError(res.status, err?.error?.code ?? 'UNKNOWN', err?.error?.message ?? GENERIC);
   }
   if (res.status === 204) return null;
-  return blob ? res.blob() : res.json();
+  if (blob) return res.blob();
+  // With no backend behind this address, hosting answers with the site's own HTML page.
+  return res.json().catch(() => {
+    throw new ApiError(res.status, 'BAD_RESPONSE', env.DEV ? `No backend answered at ${url}. Set VITE_API_URL or API_PROXY_TARGET in .env.local.` : GENERIC);
+  });
 }

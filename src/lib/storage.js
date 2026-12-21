@@ -25,3 +25,10 @@ export const referral = {
   get: () => read('fs-referral'),
   set: (code) => write('fs-referral', code),
 };
+
+/** Id of the account whose reset link was opened in this tab, so refreshing the page doesn't lose the form. */
+export const recovery = {
+  get: () => read('fs-recovery'),
+  set: (userId) => write('fs-recovery', userId),
+  clear: () => write('fs-recovery', null),
+};

@@ -29,7 +29,7 @@ export const slides = [
     title: 'Specialists who truly understand young people.',
     text: 'Read each psychologist’s experience, cases handled and approach, then book straight from their own calendar.',
     primary: { label: 'Meet the psychologists', to: '/psychologists' }, secondary: { label: 'Book first session', to: '/book' },
-    cards: [['[X]+ years', 'Average experience'], ['[X]+ cases', 'Handled by our team'], ['Own calendar & fee', 'For every psychologist']],
+    cards: [['RCI-registered', 'Licensed psychologists'], ['Ages 10–25', 'Our only focus'], ['Own calendar & fee', 'For every psychologist']],
   },
 ];
 

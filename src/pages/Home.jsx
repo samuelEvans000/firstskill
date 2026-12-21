@@ -6,18 +6,20 @@ import Icon, { IconTile } from '../components/Icon.jsx';
 import PhotoSlot from '../components/PhotoSlot.jsx';
 import { site } from '../config/site.js';
 import { comforts, faqs, promises, steps, trust } from '../content/home.js';
+import { programs } from '../content/programs.js';
 import { programVisual } from '../content/visuals.js';
 import { rupees } from '../lib/money.js';
 import { useAsync } from '../lib/useAsync.js';
 import HomeCarousel from './HomeCarousel.jsx';
 
-function sessionRange(tiers) {
-  const counts = tiers.map((t) => t.childSessions + t.parentSessions);
-  return `Packages: ${Math.min(...counts)}–${Math.max(...counts)} sessions`;
+function sessionRange(packages) {
+  const counts = packages.map((p) => p.childSessions + p.parentSessions);
+  const [min, max] = [Math.min(...counts), Math.max(...counts)];
+  return `Packages: ${min === max ? min : `${min}–${max}`} sessions`;
 }
 
 function Programs() {
-  const state = useAsync(api.programs);
+  const { data: packages } = useAsync(api.packages);
   return (
     <section className="container section">
       <div className="section__head">
@@ -27,23 +29,20 @@ function Programs() {
         </div>
         <Link to="/programs" className="accent-link">See all packages &amp; pricing →</Link>
       </div>
-      <Async state={state}>
-        {(programs) => (
-          <div className="auto-grid" style={{ '--min': '260px', '--gap': '18px' }}>
-            {programs.map((p) => {
-              const { icon, tint } = programVisual(p.id);
-              return (
-                <Link key={p.id} to={`/programs?concern=${p.id}`} className="program-card lift">
-                  <IconTile name={icon} tint={tint} />
-                  <h3>{p.name}</h3>
-                  <p className="small muted" style={{ lineHeight: 1.55 }}>{p.summary}</p>
-                  <span className="program-card__range">{sessionRange(p.tiers)}</span>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-      </Async>
+      <div className="auto-grid" style={{ '--min': '260px', '--gap': '18px' }}>
+        {programs.map((p) => {
+          const { icon, tint } = programVisual(p.id);
+          const own = packages?.filter((x) => x.programId === p.id) ?? [];
+          return (
+            <Link key={p.id} to={`/programs?concern=${p.id}`} className="program-card lift">
+              <IconTile name={icon} tint={tint} />
+              <h3>{p.name}</h3>
+              <p className="small muted" style={{ lineHeight: 1.55 }}>{p.summary}</p>
+              {own.length > 0 && <span className="program-card__range">{sessionRange(own)}</span>}
+            </Link>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -57,17 +56,17 @@ function Team() {
         <Link to="/psychologists" className="accent-link">Read full profiles →</Link>
       </div>
       <Async state={state}>
-        {(people) => (
+        {(people) => people.length === 0 ? <p className="text muted">Our psychologists’ profiles will appear here soon.</p> : (
           <div className="auto-grid" style={{ '--min': '300px', '--gap': '22px' }}>
             {people.map((p) => (
               <article key={p.id} className="person lift">
-                <PhotoSlot src={p.photoUrl} label={p.photoUrl ? p.name : 'Psychologist photo'} />
+                <PhotoSlot label="Psychologist photo" />
                 <div className="person__body">
                   <h3>{p.name}</h3>
-                  <p className="text muted">{p.title} · {p.tagline}</p>
-                  <p className="small">{p.yearsExperience} years · {p.casesHandled} cases handled</p>
+                  {p.qualification && <p className="text muted">{p.qualification}</p>}
+                  {p.languages.length > 0 && <p className="small">Speaks {p.languages.join(', ')}</p>}
                   <div className="row row--between" style={{ fontSize: 15 }}>
-                    <span>{rupees(p.fee)} <span className="faint">/ session</span></span>
+                    {p.fee != null && <span>{rupees(p.fee)} <span className="faint">/ session</span></span>}
                     <Link to={`/psychologists#${p.id}`} className="accent-link">Profile →</Link>
                   </div>
                 </div>

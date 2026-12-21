@@ -16,7 +16,7 @@ const TABS = [
   ['profile', 'Profile', 'person'],
 ];
 
-/** The child whose account tab is open: { child, reloadChildren }. */
+/** The child whose account tab is open: { child, childrenState, reloadChildren }. */
 export const useAccount = () => useOutletContext();
 
 function Share() {
@@ -100,8 +100,7 @@ export default function AccountLayout() {
         </div>
       </div>
       <div className="container container--narrow account-body">
-        {/* Keyed by child so one child's details never flash under another's name. */}
-        <Async state={state}>{() => <Outlet key={child?.id} context={{ child, reloadChildren: state.reload }} />}</Async>
+        <Outlet context={{ child, childrenState: state, reloadChildren: state.reload }} />
       </div>
       <Share />
     </>
@@ -111,5 +110,7 @@ export default function AccountLayout() {
 /** Tabs that only make sense once there is a child. */
 export function NeedsChild() {
   const context = useAccount();
-  return context.child ? <Outlet context={context} /> : <NoChildren />;
+  const { child, childrenState } = context;
+  // Keyed by child so one child's details never flash under another's name.
+  return <Async state={childrenState}>{() => (child ? <Outlet key={child.id} context={context} /> : <NoChildren />)}</Async>;
 }

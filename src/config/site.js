@@ -1,11 +1,12 @@
-// Business details shown across the site. Replace every [placeholder] before launch.
+// Business details shown across the site. Empty contact details are left out of the footer.
+// The policy labels in [brackets] still need real pages before launch.
 export const site = {
   name: 'first skill',
-  address: '[Centre address]',
-  phone: '[Phone]',
-  whatsapp: '[WhatsApp]',
-  email: '[Email]',
-  hours: 'Mon–Sat · [Hours]',
+  address: '',
+  phone: '',
+  whatsapp: '',
+  email: '',
+  hours: '',
   // Used by the "Get directions" button.
   mapsQuery: 'first skill psychology centre',
   firstSessionPrice: 99,

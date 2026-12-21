@@ -1,11 +1,14 @@
-// Every backend call the site makes. docs/API.md describes each endpoint.
-import { API_BASE, USE_MOCK, request } from './client.js';
+// Every call the site makes for its content. docs/API.md describes the backend endpoints.
+import { programs } from '../content/programs.js';
+import { ApiError, request } from './client.js';
+import { loadPackages } from './packages.js';
+import { loadPsychologists, openSlots, sessionQuote } from './psychologists.js';
 
 const get = (path, query) => request('GET', path, { query });
 const post = (path, body) => request('POST', path, { body });
 const patch = (path, body) => request('PATCH', path, { body });
 
-// Programs and psychologists change rarely, so each is fetched once per visit.
+// Packages and psychologists change rarely, so each is fetched once per visit.
 function once(load) {
   let promise;
   return () => {
@@ -17,26 +20,23 @@ function once(load) {
   };
 }
 
+// From Supabase
+const packages = once(loadPackages);
+const psychologists = once(async () => loadPsychologists(await packages()));
+async function psychologist(id) {
+  const found = (await psychologists()).find((p) => p.id === String(id));
+  if (!found) throw new ApiError(404, 'NOT_FOUND', 'We couldn’t find that psychologist. Please choose another.');
+  return found;
+}
+
 export const api = {
   // Catalogue
-  programs: once(() => get('/programs')),
-  psychologists: once(() => get('/psychologists')),
-  availability: (psychologistId, from, to) => get(`/psychologists/${psychologistId}/availability`, { from, to }),
+  programs: async () => programs, // part of the site
+  packages,
+  psychologists,
+  availability: async (psychologistId, from, to) => ({ slots: openSlots((await psychologist(psychologistId)).availability, from, to) }),
 
-  // Auth
-  signup: (body) => post('/auth/signup', body),
-  login: (body) => post('/auth/login', body),
-  logout: () => post('/auth/logout'),
-  forgotPassword: (identifier) => post('/auth/forgot-password', { identifier }),
-  resetPassword: (token, password) => post('/auth/reset-password', { token, password }),
-  /** Browser redirect, not a fetch. Null in sample mode. */
-  googleUrl: (next) => (USE_MOCK ? null : `${API_BASE}/auth/google?next=${encodeURIComponent(next)}`),
-
-  // Parent
-  me: () => get('/me'),
-  updateMe: (body) => patch('/me', body),
-  changePassword: (body) => post('/me/password', body),
-  updateNotifications: (body) => patch('/me/notifications', body),
+  // Parent. Login and profile details go straight to Supabase: see auth/authService.js.
   referral: () => get('/me/referral'),
 
   // Children
@@ -55,7 +55,7 @@ export const api = {
 
   // Checkout
   recommendation: (id) => get(`/recommendations/${id}`),
-  quote: (body) => post('/orders/quote', body),
+  quote: async (body) => (body.type === 'session' ? sessionQuote(await psychologist(body.psychologistId), body.childId) : post('/orders/quote', body)),
   createOrder: (body) => post('/orders', body),
   order: (id) => get(`/orders/${id}`),
   receipt: (orderId) => request('GET', `/orders/${orderId}/receipt`, { blob: true }),

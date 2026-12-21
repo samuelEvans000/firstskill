@@ -52,6 +52,8 @@ function CheckoutForm({ draft, programs, psychologists, user }) {
     if (Object.keys(found).length === 0) payment.pay({ type: 'session', booking: draft, parent, referralCode: referral.get() });
   };
 
+  // The saved choice can go out of date, for example when a psychologist is removed.
+  if (!psychologist || !program) return <Navigate to="/book" replace />;
   return (
     <div className="split">
       <div className="split__main stack">
@@ -104,7 +106,7 @@ function EditLink({ label, text = 'Edit', draft }) {
 }
 
 export default function Checkout() {
-  const { user, ready } = useAuth();
+  const { user, loading } = useAuth();
   const [draft] = useState(bookingDraft.get);
   const state = useAsync(() => Promise.all([api.programs(), api.psychologists()]));
   if (!draft?.startsAt) return <Navigate to="/book" replace />;
@@ -116,7 +118,7 @@ export default function Checkout() {
         <h1 className="page-title page-title--step">Review and confirm your booking</h1>
         <p className="lead lead--sm">Please check everything below before you pay. You can go back and change any detail.</p>
       </div>
-      {ready ? <Async state={state}>{([programs, psychologists]) => <CheckoutForm draft={draft} programs={programs} psychologists={psychologists} user={user} />}</Async> : <Loading />}
+      {loading ? <Loading /> : <Async state={state}>{([programs, psychologists]) => <CheckoutForm draft={draft} programs={programs} psychologists={psychologists} user={user} />}</Async>}
     </div>
   );
 }
